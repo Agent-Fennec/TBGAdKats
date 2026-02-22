@@ -152,6 +152,8 @@ CREATE TABLE IF NOT EXISTS `adkats_bans` (
   `ban_enforceName` enum('Y','N') COLLATE utf8_unicode_ci NOT NULL DEFAULT 'N',
   `ban_enforceGUID` enum('Y','N') COLLATE utf8_unicode_ci NOT NULL DEFAULT 'Y',
   `ban_enforceIP` enum('Y','N') COLLATE utf8_unicode_ci NOT NULL DEFAULT 'N',
+  `ban_scope` enum('Server','Group','Global') COLLATE utf8_unicode_ci NOT NULL DEFAULT 'Group',
+  `ban_server_ids` varchar(500) COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
   `ban_sync` varchar(100) COLLATE utf8_unicode_ci NOT NULL DEFAULT '-sync-',
   PRIMARY KEY (`ban_id`),
   UNIQUE KEY `player_id_UNIQUE` (`player_id`),
@@ -331,7 +333,47 @@ REPLACE INTO `adkats_commands` VALUES(156, 'Active', 'player_language_punish', '
 REPLACE INTO `adkats_commands` VALUES(157, 'Active', 'player_language_reset', 'Log', 'Issue Language Counter Reset', 'lreset', TRUE, 'Any');
 REPLACE INTO `adkats_commands` VALUES(158, 'Active', 'player_whitelistba', 'Log', 'BattlefieldAgency Whitelist Player', 'bawhitelist', TRUE, 'AnyHidden');
 REPLACE INTO `adkats_commands` VALUES(159, 'Active', 'player_whitelistba_remove', 'Log', 'Remove BattlefieldAgency Whitelist', 'unbawhitelist', TRUE, 'AnyHidden');
+REPLACE INTO `adkats_commands` VALUES(160, 'Active', 'player_ban_perm_server', 'Log', 'Permaban Player (Server)', 'sban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(161, 'Active', 'player_ban_temp_server', 'Log', 'Temp-Ban Player (Server)', 'stban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(162, 'Active', 'player_ban_perm_global', 'Log', 'Permaban Player (Global)', 'gban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(163, 'Active', 'player_ban_temp_global', 'Log', 'Temp-Ban Player (Global)', 'gtban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(164, 'Invisible', 'player_ban_perm_server_old', 'Mandatory', 'Previous Server Perm Ban', 'presban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(165, 'Invisible', 'player_ban_temp_server_old', 'Mandatory', 'Previous Server Temp Ban', 'prestban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(166, 'Invisible', 'player_ban_perm_global_old', 'Mandatory', 'Previous Global Perm Ban', 'pregban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(167, 'Invisible', 'player_ban_temp_global_old', 'Mandatory', 'Previous Global Temp Ban', 'pregtban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(168, 'Active', 'player_unban_server', 'Log', 'Unban Player (Server)', 'sunban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(169, 'Active', 'player_unban_global', 'Log', 'Unban Player (Global)', 'gunban', TRUE, 'Any');
+REPLACE INTO `adkats_commands` VALUES(170, 'Active', 'player_unban_all', 'Log', 'Unban Player (All Scopes)', 'aunban', TRUE, 'Any');
 
+-- Migration for existing installations: add ban_scope and ban_server_ids columns if not present
+DROP PROCEDURE IF EXISTS `adkats_migrate_ban_scope`;
+DELIMITER $$
+CREATE PROCEDURE `adkats_migrate_ban_scope`()
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM `INFORMATION_SCHEMA`.`COLUMNS`
+    WHERE `TABLE_SCHEMA` = DATABASE()
+      AND `TABLE_NAME`   = 'adkats_bans'
+      AND `COLUMN_NAME`  = 'ban_scope'
+  ) THEN
+    ALTER TABLE `adkats_bans`
+      ADD COLUMN `ban_scope` enum('Server','Group','Global') COLLATE utf8_unicode_ci NOT NULL DEFAULT 'Group'
+      AFTER `ban_enforceIP`;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM `INFORMATION_SCHEMA`.`COLUMNS`
+    WHERE `TABLE_SCHEMA` = DATABASE()
+      AND `TABLE_NAME`   = 'adkats_bans'
+      AND `COLUMN_NAME`  = 'ban_server_ids'
+  ) THEN
+    ALTER TABLE `adkats_bans`
+      ADD COLUMN `ban_server_ids` varchar(500) COLLATE utf8_unicode_ci NOT NULL DEFAULT ''
+      AFTER `ban_scope`;
+  END IF;
+END$$
+DELIMITER ;
+CALL `adkats_migrate_ban_scope`();
+DROP PROCEDURE IF EXISTS `adkats_migrate_ban_scope`;
 
 DROP TABLE IF EXISTS `adkats_infractions_global`;
 CREATE TABLE IF NOT EXISTS `adkats_infractions_global` (

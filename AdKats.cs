@@ -21,11 +21,11 @@
  * Work on fork by Hedius (Version >= 8.0.0.0)
  *
  * AdKats.cs
- * Version 8.2.0.1
- * 30-JUL-2024
+ * Version 8.3.0.0
+ * 21-FEB-2026
  *
  * Automatic Update Information
- * <version_code>8.2.0.1</version_code>
+ * <version_code>8.3.0.0</version_code>
  */
 
 using System;
@@ -68,7 +68,7 @@ namespace PRoConEvents
     {
 
         //Current Plugin Version
-        private const String PluginVersion = "8.2.0.1";
+        private const String PluginVersion = "8.3.0.0";
 
         public enum GameVersionEnum
         {
@@ -7833,9 +7833,25 @@ namespace PRoConEvents
                             {
                                 aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_old");
                             }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_perm_server")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_server_old");
+                            }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_perm_global")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_global_old");
+                            }
                             else if (aBan.ban_record.command_action.command_key == "player_ban_temp")
                             {
                                 aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_old");
+                            }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_temp_server")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_server_old");
+                            }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_temp_global")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_global_old");
                             }
                             UpdateRecord(aBan.ban_record);
                         }
@@ -7845,9 +7861,25 @@ namespace PRoConEvents
                             {
                                 aBan.ban_record.command_action = GetCommandByKey("player_ban_perm");
                             }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_perm_server_old")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_server");
+                            }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_perm_global_old")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_global");
+                            }
                             else if (aBan.ban_record.command_action.command_key == "player_ban_temp_old")
                             {
                                 aBan.ban_record.command_action = GetCommandByKey("player_ban_temp");
+                            }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_temp_server_old")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_server");
+                            }
+                            else if (aBan.ban_record.command_action.command_key == "player_ban_temp_global_old")
+                            {
+                                aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_global");
                             }
                             UpdateRecord(aBan.ban_record);
                         }
@@ -22884,6 +22916,479 @@ namespace PRoConEvents
                             }
                         }
                         break;
+                    case "player_ban_perm_server":
+                        {
+                            //Remove previous commands awaiting confirmation
+                            CancelSourcePendingAction(record);
+
+                            if (_serverInfo.ServerType == "OFFICIAL")
+                            {
+                                SendMessageToSource(record, record.command_type.command_name + " cannot be performed on official servers.");
+                                FinalizeRecord(record);
+                                return;
+                            }
+
+                            // Syntax: !sban PlayerName [serverID1 serverID2 ...] reason
+                            // Split into at most 2 parts: playerName + remainder
+                            String[] parameters = Util.ParseParameters(remainingMessage, 2);
+                            switch (parameters.Length)
+                            {
+                                case 0:
+                                    if (record.record_source != ARecord.Sources.InGame)
+                                    {
+                                        SendMessageToSource(record, "You can't use a self-targeted command from outside the game.");
+                                        FinalizeRecord(record);
+                                        return;
+                                    }
+                                    record.record_message = "Self-Inflicted";
+                                    record.target_name = record.source_name;
+                                    CompleteTargetInformation(record, true, false, false);
+                                    break;
+                                case 1:
+                                    record.target_name = parameters[0];
+                                    //Handle based on report ID as only option
+                                    if (!HandlePlayerReport(record))
+                                    {
+                                        SendMessageToSource(record, "No reason given, unable to submit.");
+                                        FinalizeRecord(record);
+                                    }
+                                    break;
+                                case 2:
+                                    record.target_name = parameters[0];
+
+                                    // Parse optional leading server IDs from remainder
+                                    {
+                                        String[] remainingTokens = parameters[1].Split(new char[]{' '}, StringSplitOptions.RemoveEmptyEntries);
+                                        int reasonStartIndex = 0;
+                                        record.TargetServerIDs = new List<Int64>();
+                                        for (int ti = 0; ti < remainingTokens.Length; ti++)
+                                        {
+                                            Int64 parsedID;
+                                            if (Int64.TryParse(remainingTokens[ti], out parsedID))
+                                            {
+                                                record.TargetServerIDs.Add(parsedID);
+                                                reasonStartIndex = ti + 1;
+                                            }
+                                            else
+                                            {
+                                                break;
+                                            }
+                                        }
+                                        String reasonText = String.Join(" ", remainingTokens, reasonStartIndex, remainingTokens.Length - reasonStartIndex);
+
+                                        if (String.IsNullOrEmpty(reasonText))
+                                        {
+                                            SendMessageToSource(record, "No reason given, unable to submit.");
+                                            FinalizeRecord(record);
+                                            return;
+                                        }
+
+                                        //attempt to handle via pre-message ID
+                                        record.record_message = GetPreMessage(reasonText, _RequirePreMessageUse);
+                                        if (record.record_message == null)
+                                        {
+                                            SendMessageToSource(record, "Invalid PreMessage ID, valid PreMessage IDs are 1-" + _PreMessageList.Count);
+                                            FinalizeRecord(record);
+                                            return;
+                                        }
+
+                                        //Handle based on report ID if possible
+                                        if (!HandlePlayerReport(record))
+                                        {
+                                            if (record.record_message.Length >= _RequiredReasonLength)
+                                            {
+                                                CompleteTargetInformation(record, false, true, true);
+                                            }
+                                            else
+                                            {
+                                                SendMessageToSource(record, "Reason too short, unable to submit.");
+                                                FinalizeRecord(record);
+                                            }
+                                        }
+                                    }
+                                    break;
+                                default:
+                                    SendMessageToSource(record, "Invalid parameters, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                            }
+                        }
+                        break;
+                    case "player_ban_perm_global":
+                        {
+                            //Remove previous commands awaiting confirmation
+                            CancelSourcePendingAction(record);
+
+                            if (_serverInfo.ServerType == "OFFICIAL")
+                            {
+                                SendMessageToSource(record, record.command_type.command_name + " cannot be performed on official servers.");
+                                FinalizeRecord(record);
+                                return;
+                            }
+
+                            //Parse parameters using max param count
+                            String[] parameters = Util.ParseParameters(remainingMessage, 2);
+                            switch (parameters.Length)
+                            {
+                                case 0:
+                                    if (record.record_source != ARecord.Sources.InGame)
+                                    {
+                                        SendMessageToSource(record, "You can't use a self-targeted command from outside the game.");
+                                        FinalizeRecord(record);
+                                        return;
+                                    }
+                                    record.record_message = "Self-Inflicted";
+                                    record.target_name = record.source_name;
+                                    CompleteTargetInformation(record, true, false, false);
+                                    break;
+                                case 1:
+                                    record.target_name = parameters[0];
+                                    //Handle based on report ID as only option
+                                    if (!HandlePlayerReport(record))
+                                    {
+                                        SendMessageToSource(record, "No reason given, unable to submit.");
+                                        FinalizeRecord(record);
+                                    }
+                                    break;
+                                case 2:
+                                    record.target_name = parameters[0];
+
+                                    //attempt to handle via pre-message ID
+                                    record.record_message = GetPreMessage(parameters[1], _RequirePreMessageUse);
+                                    if (record.record_message == null)
+                                    {
+                                        SendMessageToSource(record, "Invalid PreMessage ID, valid PreMessage IDs are 1-" + _PreMessageList.Count);
+                                        FinalizeRecord(record);
+                                        return;
+                                    }
+
+                                    //Handle based on report ID if possible
+                                    if (!HandlePlayerReport(record))
+                                    {
+                                        if (record.record_message.Length >= _RequiredReasonLength)
+                                        {
+                                            CompleteTargetInformation(record, false, true, true);
+                                        }
+                                        else
+                                        {
+                                            SendMessageToSource(record, "Reason too short, unable to submit.");
+                                            FinalizeRecord(record);
+                                        }
+                                    }
+                                    break;
+                                default:
+                                    SendMessageToSource(record, "Invalid parameters, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                            }
+                        }
+                        break;
+                    case "player_ban_temp_server":
+                        {
+                            //Remove previous commands awaiting confirmation
+                            CancelSourcePendingAction(record);
+
+                            if (_serverInfo.ServerType == "OFFICIAL")
+                            {
+                                SendMessageToSource(record, record.command_type.command_name + " cannot be performed on official servers.");
+                                FinalizeRecord(record);
+                                return;
+                            }
+
+                            // Syntax: !stban duration PlayerName [serverID1 serverID2 ...] reason
+                            // ParseParameters(msg, 3) → [duration, playerName, remainder]
+                            String[] parameters = Util.ParseParameters(remainingMessage, 3);
+
+                            //Default is minutes
+                            Double recordDuration = 0.0;
+                            Double durationMultiplier = 1.0;
+                            if (parameters.Length > 0)
+                            {
+                                String stringDuration = parameters[0].ToLower();
+                                Log.Debug(() => "Raw Duration: " + stringDuration, 6);
+                                if (stringDuration.EndsWith("s"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('s');
+                                    durationMultiplier = (1.0 / 60.0);
+                                }
+                                else if (stringDuration.EndsWith("m"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('m');
+                                    durationMultiplier = 1.0;
+                                }
+                                else if (stringDuration.EndsWith("h"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('h');
+                                    durationMultiplier = 60.0;
+                                }
+                                else if (stringDuration.EndsWith("d"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('d');
+                                    durationMultiplier = 1440.0;
+                                }
+                                else if (stringDuration.EndsWith("w"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('w');
+                                    durationMultiplier = 10080.0;
+                                }
+                                else if (stringDuration.EndsWith("y"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('y');
+                                    durationMultiplier = 525949.0;
+                                }
+                                if (!Double.TryParse(stringDuration, out recordDuration))
+                                {
+                                    SendMessageToSource(record, "Invalid duration given, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                                }
+                                record.command_numeric = (int)(recordDuration * durationMultiplier);
+                                if (record.command_numeric > 5259490.0)
+                                {
+                                    SendMessageToSource(record, "You cannot temp ban for longer than 10 years. Issue a permanent ban instead.");
+                                    FinalizeRecord(record);
+                                    return;
+                                }
+                                if (record.command_numeric > _MaxTempBanDuration.TotalMinutes)
+                                {
+                                    SendMessageToSource(record, "You cannot temp ban for longer than " + FormatTimeString(_MaxTempBanDuration, 2) + ". Defaulting to max temp ban time.");
+                                    record.command_numeric = (int)_MaxTempBanDuration.TotalMinutes;
+                                }
+                            }
+
+                            switch (parameters.Length)
+                            {
+                                case 0:
+                                    SendMessageToSource(record, "No parameters given, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                                case 1:
+                                    if (record.record_source != ARecord.Sources.InGame)
+                                    {
+                                        SendMessageToSource(record, "You can't use a self-targeted command from outside the game.");
+                                        FinalizeRecord(record);
+                                        return;
+                                    }
+                                    //Target is source
+                                    record.record_message = "Self-Inflicted";
+                                    record.target_name = record.source_name;
+                                    CompleteTargetInformation(record, true, false, false);
+                                    break;
+                                case 2:
+                                    record.target_name = parameters[1];
+                                    Log.Debug(() => "target: " + record.target_name, 6);
+
+                                    //Handle based on report ID as only option
+                                    if (!HandlePlayerReport(record))
+                                    {
+                                        SendMessageToSource(record, "No reason given, unable to submit.");
+                                        FinalizeRecord(record);
+                                    }
+                                    break;
+                                case 3:
+                                    record.target_name = parameters[1];
+                                    Log.Debug(() => "target: " + record.target_name, 6);
+
+                                    // Parse optional leading server IDs from remainder
+                                    {
+                                        String[] remainingTokens = parameters[2].Split(new char[]{' '}, StringSplitOptions.RemoveEmptyEntries);
+                                        int reasonStartIndex = 0;
+                                        record.TargetServerIDs = new List<Int64>();
+                                        for (int ti = 0; ti < remainingTokens.Length; ti++)
+                                        {
+                                            Int64 parsedID;
+                                            if (Int64.TryParse(remainingTokens[ti], out parsedID))
+                                            {
+                                                record.TargetServerIDs.Add(parsedID);
+                                                reasonStartIndex = ti + 1;
+                                            }
+                                            else
+                                            {
+                                                break;
+                                            }
+                                        }
+                                        String reasonText = String.Join(" ", remainingTokens, reasonStartIndex, remainingTokens.Length - reasonStartIndex);
+
+                                        if (String.IsNullOrEmpty(reasonText))
+                                        {
+                                            SendMessageToSource(record, "No reason given, unable to submit.");
+                                            FinalizeRecord(record);
+                                            return;
+                                        }
+
+                                        //attempt to handle via pre-message ID
+                                        record.record_message = GetPreMessage(reasonText, _RequirePreMessageUse);
+                                        if (record.record_message == null)
+                                        {
+                                            SendMessageToSource(record, "Invalid PreMessage ID, valid PreMessage IDs are 1-" + _PreMessageList.Count);
+                                            FinalizeRecord(record);
+                                            return;
+                                        }
+
+                                        Log.Debug(() => "reason: " + record.record_message, 6);
+
+                                        //Handle based on report ID if possible
+                                        if (!HandlePlayerReport(record))
+                                        {
+                                            if (record.record_message.Length >= _RequiredReasonLength)
+                                            {
+                                                CompleteTargetInformation(record, false, true, true);
+                                            }
+                                            else
+                                            {
+                                                SendMessageToSource(record, "Reason too short, unable to submit.");
+                                                FinalizeRecord(record);
+                                            }
+                                        }
+                                    }
+                                    break;
+                                default:
+                                    SendMessageToSource(record, "Invalid parameters, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                            }
+                        }
+                        break;
+                    case "player_ban_temp_global":
+                        {
+                            //Remove previous commands awaiting confirmation
+                            CancelSourcePendingAction(record);
+
+                            if (_serverInfo.ServerType == "OFFICIAL")
+                            {
+                                SendMessageToSource(record, record.command_type.command_name + " cannot be performed on official servers.");
+                                FinalizeRecord(record);
+                                return;
+                            }
+
+                            //Parse parameters using max param count
+                            String[] parameters = Util.ParseParameters(remainingMessage, 3);
+
+                            //Default is minutes
+                            Double recordDuration = 0.0;
+                            Double durationMultiplier = 1.0;
+                            if (parameters.Length > 0)
+                            {
+                                String stringDuration = parameters[0].ToLower();
+                                Log.Debug(() => "Raw Duration: " + stringDuration, 6);
+                                if (stringDuration.EndsWith("s"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('s');
+                                    durationMultiplier = (1.0 / 60.0);
+                                }
+                                else if (stringDuration.EndsWith("m"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('m');
+                                    durationMultiplier = 1.0;
+                                }
+                                else if (stringDuration.EndsWith("h"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('h');
+                                    durationMultiplier = 60.0;
+                                }
+                                else if (stringDuration.EndsWith("d"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('d');
+                                    durationMultiplier = 1440.0;
+                                }
+                                else if (stringDuration.EndsWith("w"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('w');
+                                    durationMultiplier = 10080.0;
+                                }
+                                else if (stringDuration.EndsWith("y"))
+                                {
+                                    stringDuration = stringDuration.TrimEnd('y');
+                                    durationMultiplier = 525949.0;
+                                }
+                                if (!Double.TryParse(stringDuration, out recordDuration))
+                                {
+                                    SendMessageToSource(record, "Invalid duration given, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                                }
+                                record.command_numeric = (int)(recordDuration * durationMultiplier);
+                                if (record.command_numeric > 5259490.0)
+                                {
+                                    SendMessageToSource(record, "You cannot temp ban for longer than 10 years. Issue a permanent ban instead.");
+                                    FinalizeRecord(record);
+                                    return;
+                                }
+                                if (record.command_numeric > _MaxTempBanDuration.TotalMinutes)
+                                {
+                                    SendMessageToSource(record, "You cannot temp ban for longer than " + FormatTimeString(_MaxTempBanDuration, 2) + ". Defaulting to max temp ban time.");
+                                    record.command_numeric = (int)_MaxTempBanDuration.TotalMinutes;
+                                }
+                            }
+
+                            switch (parameters.Length)
+                            {
+                                case 0:
+                                    SendMessageToSource(record, "No parameters given, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                                case 1:
+                                    if (record.record_source != ARecord.Sources.InGame)
+                                    {
+                                        SendMessageToSource(record, "You can't use a self-targeted command from outside the game.");
+                                        FinalizeRecord(record);
+                                        return;
+                                    }
+                                    //Target is source
+                                    record.record_message = "Self-Inflicted";
+                                    record.target_name = record.source_name;
+                                    CompleteTargetInformation(record, true, false, false);
+                                    break;
+                                case 2:
+                                    record.target_name = parameters[1];
+                                    Log.Debug(() => "target: " + record.target_name, 6);
+
+                                    //Handle based on report ID as only option
+                                    if (!HandlePlayerReport(record))
+                                    {
+                                        SendMessageToSource(record, "No reason given, unable to submit.");
+                                        FinalizeRecord(record);
+                                    }
+                                    break;
+                                case 3:
+                                    record.target_name = parameters[1];
+                                    Log.Debug(() => "target: " + record.target_name, 6);
+
+                                    //attempt to handle via pre-message ID
+                                    record.record_message = GetPreMessage(parameters[2], _RequirePreMessageUse);
+                                    if (record.record_message == null)
+                                    {
+                                        SendMessageToSource(record, "Invalid PreMessage ID, valid PreMessage IDs are 1-" + _PreMessageList.Count);
+                                        FinalizeRecord(record);
+                                        return;
+                                    }
+
+                                    Log.Debug(() => "reason: " + record.record_message, 6);
+
+                                    //Handle based on report ID if possible
+                                    if (!HandlePlayerReport(record))
+                                    {
+                                        if (record.record_message.Length >= _RequiredReasonLength)
+                                        {
+                                            CompleteTargetInformation(record, false, true, true);
+                                        }
+                                        else
+                                        {
+                                            SendMessageToSource(record, "Reason too short, unable to submit.");
+                                            FinalizeRecord(record);
+                                        }
+                                    }
+                                    break;
+                                default:
+                                    SendMessageToSource(record, "Invalid parameters, unable to submit.");
+                                    FinalizeRecord(record);
+                                    return;
+                            }
+                        }
+                        break;
+                    case "player_unban_server":
+                    case "player_unban_global":
+                    case "player_unban_all":
                     case "player_unban":
                         {
                             //Remove previous commands awaiting confirmation
@@ -30949,8 +31454,29 @@ namespace PRoConEvents
                     case "player_ban_perm_future":
                         FuturePermaBanTarget(record);
                         break;
+                    case "player_ban_perm_server":
+                        PermaBanServerTarget(record);
+                        break;
+                    case "player_ban_temp_server":
+                        TempBanServerTarget(record);
+                        break;
+                    case "player_ban_perm_global":
+                        PermaBanGlobalTarget(record);
+                        break;
+                    case "player_ban_temp_global":
+                        TempBanGlobalTarget(record);
+                        break;
                     case "player_unban":
                         UnBanTarget(record);
+                        break;
+                    case "player_unban_server":
+                        UnBanServerTarget(record);
+                        break;
+                    case "player_unban_global":
+                        UnBanGlobalTarget(record);
+                        break;
+                    case "player_unban_all":
+                        UnBanAllTarget(record);
                         break;
                     case "player_punish":
                         PunishTarget(record);
@@ -31950,6 +32476,310 @@ namespace PRoConEvents
             Log.Debug(() => "Exiting permaBanTarget", 6);
         }
 
+        public void PermaBanServerTarget(ARecord record)
+        {
+            Log.Debug(() => "Entering PermaBanServerTarget", 6);
+            try
+            {
+                record.record_action_executed = true;
+                if (_UseBanEnforcer && record.record_exception == null)
+                {
+                    Boolean nameAvailable = !String.IsNullOrEmpty(record.target_player.player_name);
+                    Boolean guidAvailable = !String.IsNullOrEmpty(record.target_player.player_guid);
+                    Boolean ipAvailable = !String.IsNullOrEmpty(record.target_player.player_ip);
+                    // Build ban_server_ids from TargetServerIDs if a batch was specified.
+                    String serverIDList = "";
+                    if (record.TargetServerIDs != null && record.TargetServerIDs.Count > 0)
+                    {
+                        serverIDList = "*" + String.Join("*", record.TargetServerIDs) + "*";
+                    }
+                    ABan aBan = new ABan
+                    {
+                        ban_record = record,
+                        ban_scope = "Server",
+                        ban_server_ids = serverIDList,
+                        ban_enforceName = nameAvailable && (_DefaultEnforceName || (!guidAvailable && !ipAvailable)),
+                        ban_enforceGUID = guidAvailable && (_DefaultEnforceGUID || (!nameAvailable && !ipAvailable)),
+                        ban_enforceIP = ipAvailable && (_DefaultEnforceIP || (!nameAvailable && !guidAvailable))
+                    };
+                    QueueBanForProcessing(aBan);
+                }
+                else
+                {
+                    if (record.record_exception != null)
+                    {
+                        Log.HandleException(new AException("Defaulting to procon banlist usage since exceptions existed in record"));
+                    }
+                    String banMessage = record.record_message + " [" + record.source_name + "]";
+                    Int32 cutLength = banMessage.Length - 80;
+                    if (cutLength > 0)
+                    {
+                        banMessage = banMessage.Substring(0, banMessage.Length - cutLength);
+                    }
+                    if (!String.IsNullOrEmpty(record.target_player.player_guid))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "guid", record.target_player.player_guid, "perm", banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_ip))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "ip", record.target_player.player_ip, "perm", banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_name))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "id", record.target_player.player_name, "perm", banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else
+                    {
+                        Log.Error("Player has no information to ban with.");
+                        SendMessageToSource(record, "ERROR");
+                    }
+                }
+                if (record.target_name != record.source_name)
+                {
+                    AdminSayMessage(Log.FBold(Log.CRed(record.GetTargetNames() + " SERVER BANNED" + (_ShowAdminNameInAnnouncement ? (" by " + record.GetSourceName()) : ("")) + " for " + record.record_message)));
+                }
+                SendMessageToSource(record, "You SERVER PERMA BANNED " + record.GetTargetNames());
+            }
+            catch (Exception e)
+            {
+                record.record_exception = new AException("Error while taking action for PermaBanServer record.", e);
+                Log.HandleException(record.record_exception);
+                FinalizeRecord(record);
+            }
+            Log.Debug(() => "Exiting PermaBanServerTarget", 6);
+        }
+
+        public void TempBanServerTarget(ARecord record)
+        {
+            Log.Debug(() => "Entering TempBanServerTarget", 6);
+            try
+            {
+                record.record_action_executed = true;
+                Int32 seconds = (record.command_numeric * 60) - 1;
+                if (_UseBanEnforcer && record.record_exception == null)
+                {
+                    Boolean nameAvailable = !String.IsNullOrEmpty(record.target_player.player_name);
+                    Boolean guidAvailable = !String.IsNullOrEmpty(record.target_player.player_guid);
+                    Boolean ipAvailable = !String.IsNullOrEmpty(record.target_player.player_ip);
+                    // Build ban_server_ids from TargetServerIDs if a batch was specified.
+                    String serverIDList = "";
+                    if (record.TargetServerIDs != null && record.TargetServerIDs.Count > 0)
+                    {
+                        serverIDList = "*" + String.Join("*", record.TargetServerIDs) + "*";
+                    }
+                    ABan aBan = new ABan
+                    {
+                        ban_record = record,
+                        ban_scope = "Server",
+                        ban_server_ids = serverIDList,
+                        ban_enforceName = nameAvailable && (_DefaultEnforceName || (!guidAvailable && !ipAvailable)),
+                        ban_enforceGUID = guidAvailable && (_DefaultEnforceGUID || (!nameAvailable && !ipAvailable)),
+                        ban_enforceIP = ipAvailable && (_DefaultEnforceIP || (!nameAvailable && !guidAvailable))
+                    };
+                    QueueBanForProcessing(aBan);
+                }
+                else
+                {
+                    if (record.record_exception != null)
+                    {
+                        Log.HandleException(new AException("Defaulting to procon banlist usage since exceptions existed in record"));
+                    }
+                    String banMessage = record.record_message + " [" + record.source_name + "]";
+                    Int32 cutLength = banMessage.Length - 80;
+                    if (cutLength > 0)
+                    {
+                        banMessage = banMessage.Substring(0, banMessage.Length - cutLength);
+                    }
+                    if (!String.IsNullOrEmpty(record.target_player.player_guid))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "guid", record.target_player.player_guid, "seconds", seconds.ToString(), banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_ip))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "ip", record.target_player.player_ip, "seconds", seconds.ToString(), banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_name))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "id", record.target_player.player_name, "seconds", seconds.ToString(), banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else
+                    {
+                        Log.Error("Player has no information to ban with.");
+                        SendMessageToSource(record, "ERROR");
+                    }
+                }
+                if (record.target_name != record.source_name)
+                {
+                    AdminSayMessage(Log.FBold(Log.CRed(record.GetTargetNames() + " SERVER BANNED" + (_ShowAdminNameInAnnouncement ? (" by " + record.GetSourceName()) : ("")) + " for " + record.record_message)));
+                }
+                SendMessageToSource(record, "You SERVER TEMP BANNED " + record.GetTargetNames() + " for " + FormatTimeString(TimeSpan.FromMinutes(record.command_numeric), 3));
+            }
+            catch (Exception e)
+            {
+                record.record_exception = new AException("Error while taking action for TempBanServer record.", e);
+                Log.HandleException(record.record_exception);
+                FinalizeRecord(record);
+            }
+            Log.Debug(() => "Exiting TempBanServerTarget", 6);
+        }
+
+        public void PermaBanGlobalTarget(ARecord record)
+        {
+            Log.Debug(() => "Entering PermaBanGlobalTarget", 6);
+            try
+            {
+                record.record_action_executed = true;
+                if (_UseBanEnforcer && record.record_exception == null)
+                {
+                    Boolean nameAvailable = !String.IsNullOrEmpty(record.target_player.player_name);
+                    Boolean guidAvailable = !String.IsNullOrEmpty(record.target_player.player_guid);
+                    Boolean ipAvailable = !String.IsNullOrEmpty(record.target_player.player_ip);
+                    ABan aBan = new ABan
+                    {
+                        ban_record = record,
+                        ban_scope = "Global",
+                        ban_enforceName = nameAvailable && (_DefaultEnforceName || (!guidAvailable && !ipAvailable)),
+                        ban_enforceGUID = guidAvailable && (_DefaultEnforceGUID || (!nameAvailable && !ipAvailable)),
+                        ban_enforceIP = ipAvailable && (_DefaultEnforceIP || (!nameAvailable && !guidAvailable))
+                    };
+                    QueueBanForProcessing(aBan);
+                }
+                else
+                {
+                    if (record.record_exception != null)
+                    {
+                        Log.HandleException(new AException("Defaulting to procon banlist usage since exceptions existed in record"));
+                    }
+                    String banMessage = record.record_message + " [" + record.source_name + "]";
+                    Int32 cutLength = banMessage.Length - 80;
+                    if (cutLength > 0)
+                    {
+                        banMessage = banMessage.Substring(0, banMessage.Length - cutLength);
+                    }
+                    if (!String.IsNullOrEmpty(record.target_player.player_guid))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "guid", record.target_player.player_guid, "perm", banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_ip))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "ip", record.target_player.player_ip, "perm", banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_name))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "id", record.target_player.player_name, "perm", banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else
+                    {
+                        Log.Error("Player has no information to ban with.");
+                        SendMessageToSource(record, "ERROR");
+                    }
+                }
+                if (record.target_name != record.source_name)
+                {
+                    AdminSayMessage(Log.FBold(Log.CRed(record.GetTargetNames() + " GLOBALLY BANNED" + (_ShowAdminNameInAnnouncement ? (" by " + record.GetSourceName()) : ("")) + " for " + record.record_message)));
+                }
+                SendMessageToSource(record, "You GLOBALLY PERMA BANNED " + record.GetTargetNames());
+            }
+            catch (Exception e)
+            {
+                record.record_exception = new AException("Error while taking action for PermaBanGlobal record.", e);
+                Log.HandleException(record.record_exception);
+                FinalizeRecord(record);
+            }
+            Log.Debug(() => "Exiting PermaBanGlobalTarget", 6);
+        }
+
+        public void TempBanGlobalTarget(ARecord record)
+        {
+            Log.Debug(() => "Entering TempBanGlobalTarget", 6);
+            try
+            {
+                record.record_action_executed = true;
+                Int32 seconds = (record.command_numeric * 60) - 1;
+                if (_UseBanEnforcer && record.record_exception == null)
+                {
+                    Boolean nameAvailable = !String.IsNullOrEmpty(record.target_player.player_name);
+                    Boolean guidAvailable = !String.IsNullOrEmpty(record.target_player.player_guid);
+                    Boolean ipAvailable = !String.IsNullOrEmpty(record.target_player.player_ip);
+                    ABan aBan = new ABan
+                    {
+                        ban_record = record,
+                        ban_scope = "Global",
+                        ban_enforceName = nameAvailable && (_DefaultEnforceName || (!guidAvailable && !ipAvailable)),
+                        ban_enforceGUID = guidAvailable && (_DefaultEnforceGUID || (!nameAvailable && !ipAvailable)),
+                        ban_enforceIP = ipAvailable && (_DefaultEnforceIP || (!nameAvailable && !guidAvailable))
+                    };
+                    QueueBanForProcessing(aBan);
+                }
+                else
+                {
+                    if (record.record_exception != null)
+                    {
+                        Log.HandleException(new AException("Defaulting to procon banlist usage since exceptions existed in record"));
+                    }
+                    String banMessage = record.record_message + " [" + record.source_name + "]";
+                    Int32 cutLength = banMessage.Length - 80;
+                    if (cutLength > 0)
+                    {
+                        banMessage = banMessage.Substring(0, banMessage.Length - cutLength);
+                    }
+                    if (!String.IsNullOrEmpty(record.target_player.player_guid))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "guid", record.target_player.player_guid, "seconds", seconds.ToString(), banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_ip))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "ip", record.target_player.player_ip, "seconds", seconds.ToString(), banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else if (!String.IsNullOrEmpty(record.target_player.player_name))
+                    {
+                        ExecuteCommand("procon.protected.send", "banList.add", "id", record.target_player.player_name, "seconds", seconds.ToString(), banMessage);
+                        ExecuteCommand("procon.protected.send", "banList.save");
+                        ExecuteCommand("procon.protected.send", "banList.list");
+                    }
+                    else
+                    {
+                        Log.Error("Player has no information to ban with.");
+                        SendMessageToSource(record, "ERROR");
+                    }
+                }
+                if (record.target_name != record.source_name)
+                {
+                    AdminSayMessage(Log.FBold(Log.CRed(record.GetTargetNames() + " GLOBALLY BANNED" + (_ShowAdminNameInAnnouncement ? (" by " + record.GetSourceName()) : ("")) + " for " + record.record_message)));
+                }
+                SendMessageToSource(record, "You GLOBALLY TEMP BANNED " + record.GetTargetNames() + " for " + FormatTimeString(TimeSpan.FromMinutes(record.command_numeric), 3));
+            }
+            catch (Exception e)
+            {
+                record.record_exception = new AException("Error while taking action for TempBanGlobal record.", e);
+                Log.HandleException(record.record_exception);
+                FinalizeRecord(record);
+            }
+            Log.Debug(() => "Exiting TempBanGlobalTarget", 6);
+        }
+
         public void UnBanTarget(ARecord record)
         {
             Log.Debug(() => "Entering UnBanTarget", 6);
@@ -31982,9 +32812,25 @@ namespace PRoConEvents
                     {
                         aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_old");
                     }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_perm_server")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_server_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_perm_global")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_global_old");
+                    }
                     else if (aBan.ban_record.command_action.command_key == "player_ban_temp")
                     {
                         aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_temp_server")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_server_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_temp_global")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_global_old");
                     }
                     UpdateRecord(aBan.ban_record);
                 }
@@ -31997,6 +32843,180 @@ namespace PRoConEvents
                 FinalizeRecord(record);
             }
             Log.Debug(() => "Exiting UnBanTarget", 6);
+        }
+
+        // Removes the server-scoped ban for the target player that was issued on this server.
+        public void UnBanServerTarget(ARecord record)
+        {
+            Log.Debug(() => "Entering UnBanServerTarget", 6);
+            try
+            {
+                record.record_action_executed = true;
+                if (!_UseBanEnforcer || !_UseBanEnforcerPreviousState)
+                {
+                    Log.Error("Attempted to issue server unban when ban enforcer is disabled.");
+                    return;
+                }
+                if (record.target_player == null)
+                {
+                    Log.Error("Player was null when attempting server unban.");
+                    FinalizeRecord(record);
+                    return;
+                }
+                List<ABan> banList = FetchPlayerBansAllScopes(record.target_player);
+                // Match server-scoped bans that apply to this server:
+                // - batch ban: ban_server_ids contains this server's ID
+                // - single-server ban: ban_record.server_id matches this server
+                List<ABan> serverBans = banList.FindAll(b => b.ban_scope == "Server" &&
+                    (!String.IsNullOrEmpty(b.ban_server_ids)
+                        ? b.ban_server_ids.Contains("*" + _serverInfo.ServerID + "*")
+                        : b.ban_record.server_id == _serverInfo.ServerID));
+                if (serverBans.Count == 0)
+                {
+                    SendMessageToSource(record, record.GetTargetNames() + " has no active server-scoped ban on this server.");
+                    FinalizeRecord(record);
+                    return;
+                }
+                foreach (ABan aBan in serverBans)
+                {
+                    aBan.ban_status = "Disabled";
+                    UpdateBanStatus(aBan);
+                    if (aBan.ban_record.command_action.command_key == "player_ban_perm_server")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_server_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_temp_server")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_server_old");
+                    }
+                    UpdateRecord(aBan.ban_record);
+                }
+                SendMessageToSource(record, record.GetTargetNames() + " server ban has been removed (" + serverBans.Count + " ban(s) removed).");
+            }
+            catch (Exception e)
+            {
+                record.record_exception = new AException("Error while taking action for UnBanServer record.", e);
+                Log.HandleException(record.record_exception);
+                FinalizeRecord(record);
+            }
+            Log.Debug(() => "Exiting UnBanServerTarget", 6);
+        }
+
+        // Removes the global-scoped ban for the target player.
+        public void UnBanGlobalTarget(ARecord record)
+        {
+            Log.Debug(() => "Entering UnBanGlobalTarget", 6);
+            try
+            {
+                record.record_action_executed = true;
+                if (!_UseBanEnforcer || !_UseBanEnforcerPreviousState)
+                {
+                    Log.Error("Attempted to issue global unban when ban enforcer is disabled.");
+                    return;
+                }
+                if (record.target_player == null)
+                {
+                    Log.Error("Player was null when attempting global unban.");
+                    FinalizeRecord(record);
+                    return;
+                }
+                List<ABan> banList = FetchPlayerBansAllScopes(record.target_player);
+                List<ABan> globalBans = banList.FindAll(b => b.ban_scope == "Global");
+                if (globalBans.Count == 0)
+                {
+                    SendMessageToSource(record, record.GetTargetNames() + " has no active global ban.");
+                    FinalizeRecord(record);
+                    return;
+                }
+                foreach (ABan aBan in globalBans)
+                {
+                    aBan.ban_status = "Disabled";
+                    UpdateBanStatus(aBan);
+                    if (aBan.ban_record.command_action.command_key == "player_ban_perm_global")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_global_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_temp_global")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_global_old");
+                    }
+                    UpdateRecord(aBan.ban_record);
+                }
+                SendMessageToSource(record, record.GetTargetNames() + " global ban has been removed (" + globalBans.Count + " ban(s) removed).");
+            }
+            catch (Exception e)
+            {
+                record.record_exception = new AException("Error while taking action for UnBanGlobal record.", e);
+                Log.HandleException(record.record_exception);
+                FinalizeRecord(record);
+            }
+            Log.Debug(() => "Exiting UnBanGlobalTarget", 6);
+        }
+
+        // Removes ALL active bans for the target player across all scopes.
+        public void UnBanAllTarget(ARecord record)
+        {
+            Log.Debug(() => "Entering UnBanAllTarget", 6);
+            try
+            {
+                record.record_action_executed = true;
+                if (!_UseBanEnforcer || !_UseBanEnforcerPreviousState)
+                {
+                    Log.Error("Attempted to issue all-scope unban when ban enforcer is disabled.");
+                    return;
+                }
+                if (record.target_player == null)
+                {
+                    Log.Error("Player was null when attempting all-scope unban.");
+                    FinalizeRecord(record);
+                    return;
+                }
+                List<ABan> banList = FetchPlayerBansAllScopes(record.target_player);
+                if (banList.Count == 0)
+                {
+                    SendMessageToSource(record, record.GetTargetNames() + " has no active bans.");
+                    FinalizeRecord(record);
+                    return;
+                }
+                foreach (ABan aBan in banList)
+                {
+                    aBan.ban_status = "Disabled";
+                    UpdateBanStatus(aBan);
+                    if (aBan.ban_record.command_action.command_key == "player_ban_perm" || aBan.ban_record.command_action.command_key == "player_ban_perm_future")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_perm_server")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_server_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_perm_global")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_perm_global_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_temp")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_temp_server")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_server_old");
+                    }
+                    else if (aBan.ban_record.command_action.command_key == "player_ban_temp_global")
+                    {
+                        aBan.ban_record.command_action = GetCommandByKey("player_ban_temp_global_old");
+                    }
+                    UpdateRecord(aBan.ban_record);
+                }
+                SendMessageToSource(record, record.GetTargetNames() + " is now fully unbanned (" + banList.Count + " ban(s) removed).");
+            }
+            catch (Exception e)
+            {
+                record.record_exception = new AException("Error while taking action for UnBanAll record.", e);
+                Log.HandleException(record.record_exception);
+                FinalizeRecord(record);
+            }
+            Log.Debug(() => "Exiting UnBanAllTarget", 6);
         }
 
         public void EnforceBan(ABan aBan, Boolean verbose)
@@ -40759,6 +41779,7 @@ namespace PRoConEvents
                         ABan aBan = new ABan
                         {
                             ban_record = record,
+                            ban_scope = "Server",
                             ban_enforceName = nameAvailable && (_DefaultEnforceName || (!guidAvailable && !ipAvailable) || !String.IsNullOrEmpty(cBan.SoldierName)),
                             ban_enforceGUID = guidAvailable && (_DefaultEnforceGUID || (!nameAvailable && !ipAvailable) || !String.IsNullOrEmpty(cBan.Guid)),
                             ban_enforceIP = ipAvailable && (_DefaultEnforceIP || (!nameAvailable && !guidAvailable) || !String.IsNullOrEmpty(cBan.IpAddress))
@@ -41196,6 +42217,16 @@ namespace PRoConEvents
             {
                 Log.Info("Player discord info column not found. Attempting to add.");
                 SendNonQuery("Adding special player expiration.", "ALTER TABLE `tbl_playerdata` ADD COLUMN `DiscordID` VARCHAR(50) AFTER `IP_Address`", true);
+            }
+            if (!SendQuery("SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE ( TABLE_SCHEMA = '" + _mySqlSchemaName + "' AND TABLE_NAME = 'adkats_bans' AND COLUMN_NAME = 'ban_scope' )", false))
+            {
+                Log.Info("Ban scope column not found. Attempting to add.");
+                SendNonQuery("Adding ban scope column.", "ALTER TABLE `adkats_bans` ADD COLUMN `ban_scope` ENUM('Server','Group','Global') COLLATE utf8_unicode_ci NOT NULL DEFAULT 'Group' AFTER `ban_enforceIP`", true);
+            }
+            if (!SendQuery("SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE ( TABLE_SCHEMA = '" + _mySqlSchemaName + "' AND TABLE_NAME = 'adkats_bans' AND COLUMN_NAME = 'ban_server_ids' )", false))
+            {
+                Log.Info("Ban server IDs column not found. Attempting to add.");
+                SendNonQuery("Adding ban server IDs column.", "ALTER TABLE `adkats_bans` ADD COLUMN `ban_server_ids` VARCHAR(500) COLLATE utf8_unicode_ci NOT NULL DEFAULT '' AFTER `ban_scope`", true);
             }
             if (SendQuery("SELECT specialplayer_id FROM adkats_specialplayers WHERE adkats_specialplayers.player_group = 'whitelist_hackerchecker'", false))
             {
@@ -44554,6 +45585,8 @@ namespace PRoConEvents
                                 `ban_enforceName`,
                                 `ban_enforceGUID`,
                                 `ban_enforceIP`,
+                                `ban_scope`,
+                                `ban_server_ids`,
                                 `ban_sync`
                             )
                             VALUES
@@ -44567,6 +45600,8 @@ namespace PRoConEvents
                                 @ban_enforceName,
                                 @ban_enforceGUID,
                                 @ban_enforceIP,
+                                @ban_scope,
+                                @ban_server_ids,
                                 @ban_sync
                             )
                             ON DUPLICATE KEY
@@ -44579,6 +45614,8 @@ namespace PRoConEvents
                                 `ban_enforceName` = @ban_enforceName,
                                 `ban_enforceGUID` = @ban_enforceGUID,
                                 `ban_enforceIP` = @ban_enforceIP,
+                                `ban_scope` = @ban_scope,
+                                `ban_server_ids` = @ban_server_ids,
                                 `ban_sync` = @ban_sync";
 
                             command.Parameters.AddWithValue("@player_id", aBan.ban_record.target_player.player_id);
@@ -44604,6 +45641,8 @@ namespace PRoConEvents
                             command.Parameters.AddWithValue("@ban_enforceName", aBan.ban_enforceName ? ('Y') : ('N'));
                             command.Parameters.AddWithValue("@ban_enforceGUID", aBan.ban_enforceGUID ? ('Y') : ('N'));
                             command.Parameters.AddWithValue("@ban_enforceIP", aBan.ban_enforceIP ? ('Y') : ('N'));
+                            command.Parameters.AddWithValue("@ban_scope", aBan.ban_scope);
+                            command.Parameters.AddWithValue("@ban_server_ids", aBan.ban_server_ids ?? "");
                             command.Parameters.AddWithValue("@ban_sync", "*" + _serverInfo.ServerID + "*");
                             //Handle permaban case
                             if (aBan.ban_record.command_action.command_key.Contains("player_ban_perm"))
@@ -45529,6 +46568,8 @@ namespace PRoConEvents
                             `ban_enforceName`,
                             `ban_enforceGUID`,
                             `ban_enforceIP`,
+                            `ban_scope`,
+                            `ban_server_ids`,
                             `ban_sync`
                         FROM
                             `adkats_bans`
@@ -45545,6 +46586,8 @@ namespace PRoConEvents
                                     ban_id = reader.GetInt64("ban_id"),
                                     ban_status = reader.GetString("ban_status"),
                                     ban_notes = reader.GetString("ban_notes"),
+                                    ban_scope = reader.GetString("ban_scope"),
+                                    ban_server_ids = reader.GetString("ban_server_ids"),
                                     ban_sync = reader.GetString("ban_sync"),
                                     ban_startTime = reader.GetDateTime("ban_startTime"),
                                     ban_endTime = reader.GetDateTime("ban_endTime"),
@@ -46014,6 +47057,8 @@ namespace PRoConEvents
                             `adkats_bans`.`ban_enforceName`,
                             `adkats_bans`.`ban_enforceGUID`,
                             `adkats_bans`.`ban_enforceIP`,
+                            `adkats_bans`.`ban_scope`,
+                            `adkats_bans`.`ban_server_ids`,
                             `adkats_bans`.`ban_sync`
                         FROM
                             `adkats_bans`
@@ -46084,6 +47129,8 @@ namespace PRoConEvents
                                     ban_id = reader.GetInt64("ban_id"),
                                     ban_status = reader.GetString("ban_status"),
                                     ban_notes = reader.GetString("ban_notes"),
+                                    ban_scope = reader.GetString("ban_scope"),
+                                    ban_server_ids = reader.GetString("ban_server_ids"),
                                     ban_sync = reader.GetString("ban_sync"),
                                     ban_startTime = reader.GetDateTime("ban_startTime"),
                                     ban_endTime = reader.GetDateTime("ban_endTime"),
@@ -46113,9 +47160,36 @@ namespace PRoConEvents
                                     };
                                     QueueRecordForProcessing(record);
                                 }
-                                else if (_serverInfo.ServerGroup == FetchServerGroup(aBan.ban_record.server_id) && aBan.ban_startTime < UtcNow())
+                                else if (aBan.ban_startTime < UtcNow())
                                 {
-                                    aBanList.Add(aBan);
+                                    Boolean applies = false;
+                                    switch (aBan.ban_scope)
+                                    {
+                                        case "Global":
+                                            applies = true;
+                                            break;
+                                        case "Group":
+                                            applies = (_serverInfo.ServerGroup == FetchServerGroup(aBan.ban_record.server_id));
+                                            break;
+                                        case "Server":
+                                            // Batch ban: if ban_server_ids is populated, check the list; otherwise fall back to the issuing server.
+                                            if (!String.IsNullOrEmpty(aBan.ban_server_ids))
+                                            {
+                                                applies = aBan.ban_server_ids.Contains("*" + _serverInfo.ServerID + "*");
+                                            }
+                                            else
+                                            {
+                                                applies = (_serverInfo.ServerID == aBan.ban_record.server_id);
+                                            }
+                                            break;
+                                        default:
+                                            applies = (_serverInfo.ServerGroup == FetchServerGroup(aBan.ban_record.server_id));
+                                            break;
+                                    }
+                                    if (applies)
+                                    {
+                                        aBanList.Add(aBan);
+                                    }
                                 }
                             }
                             if (aBanList.Count > 1)
@@ -46134,6 +47208,139 @@ namespace PRoConEvents
             return aBanList;
         }
 
+        // Fetches all active bans for a player regardless of ban_scope (used by scope-specific unban commands).
+        private List<ABan> FetchPlayerBansAllScopes(APlayer player)
+        {
+            Log.Debug(() => "FetchPlayerBansAllScopes starting!", 6);
+            List<ABan> aBanList = new List<ABan>();
+            if (_databaseConnectionCriticalState)
+            {
+                return aBanList;
+            }
+            if (player == null)
+            {
+                Log.Error("Player null when fetching player bans (all scopes). Contact ColColonCleaner.");
+                return aBanList;
+            }
+            try
+            {
+                using (MySqlConnection connection = GetDatabaseConnection())
+                {
+                    using (MySqlCommand command = connection.CreateCommand())
+                    {
+                        String query = @"
+                        SELECT
+                            `adkats_bans`.`ban_id`,
+                            `adkats_bans`.`player_id`,
+                            `adkats_bans`.`latest_record_id`,
+                            `adkats_bans`.`ban_status`,
+                            `adkats_bans`.`ban_notes`,
+                            `adkats_bans`.`ban_startTime`,
+                            `adkats_bans`.`ban_endTime`,
+                            `adkats_bans`.`ban_enforceName`,
+                            `adkats_bans`.`ban_enforceGUID`,
+                            `adkats_bans`.`ban_enforceIP`,
+                            `adkats_bans`.`ban_scope`,
+                            `adkats_bans`.`ban_server_ids`,
+                            `adkats_bans`.`ban_sync`
+                        FROM
+                            `adkats_bans`
+                        INNER JOIN
+                            `tbl_playerdata`
+                        ON
+                            `tbl_playerdata`.`PlayerID` = `adkats_bans`.`player_id`
+                        WHERE
+                            `adkats_bans`.`ban_status` = 'Active' ";
+                        if (_serverInfo.GameID > 0 && player.game_id < 0)
+                        {
+                            query += " AND `tbl_playerdata`.`GameID` = " + _serverInfo.GameID;
+                        }
+                        else if (player.game_id > 0)
+                        {
+                            query += " AND `tbl_playerdata`.`GameID` = " + player.game_id;
+                        }
+                        else
+                        {
+                            Log.Error("Unusable game IDs when fetching player bans (all scopes) for " + player.player_name + ".");
+                            return aBanList;
+                        }
+                        query += " AND (";
+                        Boolean started = false;
+                        if (!String.IsNullOrEmpty(player.player_name))
+                        {
+                            started = true;
+                            query += "(`tbl_playerdata`.`SoldierName` = '" + player.player_name + @"' AND `adkats_bans`.`ban_enforceName` = 'Y')";
+                        }
+                        if (!String.IsNullOrEmpty(player.player_guid))
+                        {
+                            if (started)
+                            {
+                                query += " OR ";
+                            }
+                            started = true;
+                            query += "(`tbl_playerdata`.`EAGUID` = '" + player.player_guid + "' AND `adkats_bans`.`ban_enforceGUID` = 'Y')";
+                        }
+                        if (!String.IsNullOrEmpty(player.player_ip) && player.player_ip != "127.0.0.1")
+                        {
+                            if (started)
+                            {
+                                query += " OR ";
+                            }
+                            started = true;
+                            query += "(`tbl_playerdata`.`IP_Address` = '" + player.player_ip + "' AND `adkats_bans`.`ban_enforceIP` = 'Y')";
+                        }
+                        if (!started)
+                        {
+                            Log.HandleException(new AException("No data to fetch ban with (all scopes). This should never happen."));
+                            return aBanList;
+                        }
+                        query += ")";
+                        command.CommandText = query;
+                        using (MySqlDataReader reader = SafeExecuteReader(command))
+                        {
+                            while (reader.Read())
+                            {
+                                ABan aBan = new ABan
+                                {
+                                    ban_id = reader.GetInt64("ban_id"),
+                                    ban_status = reader.GetString("ban_status"),
+                                    ban_notes = reader.GetString("ban_notes"),
+                                    ban_scope = reader.GetString("ban_scope"),
+                                    ban_server_ids = reader.GetString("ban_server_ids"),
+                                    ban_sync = reader.GetString("ban_sync"),
+                                    ban_startTime = reader.GetDateTime("ban_startTime"),
+                                    ban_endTime = reader.GetDateTime("ban_endTime"),
+                                    ban_enforceName = (reader.GetString("ban_enforceName") == "Y"),
+                                    ban_enforceGUID = (reader.GetString("ban_enforceGUID") == "Y"),
+                                    ban_enforceIP = (reader.GetString("ban_enforceIP") == "Y"),
+                                    ban_record = FetchRecordByID(reader.GetInt64("latest_record_id"), false)
+                                };
+                                if (aBan.ban_record == null)
+                                {
+                                    Log.Error("Ban record was null when fetching all-scopes bans for player " + player.player_id + ". Skipping.");
+                                    continue;
+                                }
+                                if (aBan.ban_endTime.Subtract(UtcNow()).TotalSeconds < 0)
+                                {
+                                    aBan.ban_status = "Expired";
+                                    UpdateBanStatus(aBan);
+                                }
+                                else if (aBan.ban_startTime < UtcNow())
+                                {
+                                    aBanList.Add(aBan);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Log.HandleException(new AException("Error while fetching player bans (all scopes).", e));
+            }
+            Log.Debug(() => "FetchPlayerBansAllScopes finished!", 6);
+            return aBanList;
+        }
 
         private List<ABan> FetchMatchingBans(String playerSubstring, Int64 searchLimit)
         {
@@ -48048,6 +49255,61 @@ namespace PRoConEvents
                                     SendNonQuery("Adding command player_whitelistba_remove", "INSERT INTO `adkats_commands` VALUES(159, 'Active', 'player_whitelistba_remove', 'Log', 'Remove BattlefieldAgency Whitelist', 'unbawhitelist', TRUE, 'AnyHidden')", true);
                                     newCommands = true;
                                 }
+                                if (!_CommandIDDictionary.ContainsKey(160))
+                                {
+                                    SendNonQuery("Adding command player_ban_perm_server", "INSERT INTO `adkats_commands` VALUES(160, 'Active', 'player_ban_perm_server', 'Log', 'Permaban Player (Server)', 'sban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(161))
+                                {
+                                    SendNonQuery("Adding command player_ban_temp_server", "INSERT INTO `adkats_commands` VALUES(161, 'Active', 'player_ban_temp_server', 'Log', 'Temp-Ban Player (Server)', 'stban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(162))
+                                {
+                                    SendNonQuery("Adding command player_ban_perm_global", "INSERT INTO `adkats_commands` VALUES(162, 'Active', 'player_ban_perm_global', 'Log', 'Permaban Player (Global)', 'gban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(163))
+                                {
+                                    SendNonQuery("Adding command player_ban_temp_global", "INSERT INTO `adkats_commands` VALUES(163, 'Active', 'player_ban_temp_global', 'Log', 'Temp-Ban Player (Global)', 'gtban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(164))
+                                {
+                                    SendNonQuery("Adding command player_ban_perm_server_old", "INSERT INTO `adkats_commands` VALUES(164, 'Invisible', 'player_ban_perm_server_old', 'Mandatory', 'Previous Server Perm Ban', 'presban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(165))
+                                {
+                                    SendNonQuery("Adding command player_ban_temp_server_old", "INSERT INTO `adkats_commands` VALUES(165, 'Invisible', 'player_ban_temp_server_old', 'Mandatory', 'Previous Server Temp Ban', 'prestban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(166))
+                                {
+                                    SendNonQuery("Adding command player_ban_perm_global_old", "INSERT INTO `adkats_commands` VALUES(166, 'Invisible', 'player_ban_perm_global_old', 'Mandatory', 'Previous Global Perm Ban', 'pregban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(167))
+                                {
+                                    SendNonQuery("Adding command player_ban_temp_global_old", "INSERT INTO `adkats_commands` VALUES(167, 'Invisible', 'player_ban_temp_global_old', 'Mandatory', 'Previous Global Temp Ban', 'pregtban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(168))
+                                {
+                                    SendNonQuery("Adding command player_unban_server", "INSERT INTO `adkats_commands` VALUES(168, 'Active', 'player_unban_server', 'Log', 'Unban Player (Server)', 'sunban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(169))
+                                {
+                                    SendNonQuery("Adding command player_unban_global", "INSERT INTO `adkats_commands` VALUES(169, 'Active', 'player_unban_global', 'Log', 'Unban Player (Global)', 'gunban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
+                                if (!_CommandIDDictionary.ContainsKey(170))
+                                {
+                                    SendNonQuery("Adding command player_unban_all", "INSERT INTO `adkats_commands` VALUES(170, 'Active', 'player_unban_all', 'Log', 'Unban Player (All Scopes)', 'aunban', TRUE, 'Any')", true);
+                                    newCommands = true;
+                                }
                                 if (newCommands)
                                 {
                                     FetchCommands();
@@ -48155,6 +49417,17 @@ namespace PRoConEvents
             _CommandDescriptionDictionary["player_whitelistping"] = "Whitelists a player from ping kick.";
             _CommandDescriptionDictionary["player_ban_temp_old"] = "Invisible command. Set to all disabled temp-bans.";
             _CommandDescriptionDictionary["player_ban_perm_old"] = "Invisible command. Set to all disabled permabans.";
+            _CommandDescriptionDictionary["player_ban_perm_server"] = "Permanently bans the target player on this server only.";
+            _CommandDescriptionDictionary["player_ban_temp_server"] = "Temporarily bans the target player on this server only.";
+            _CommandDescriptionDictionary["player_ban_perm_global"] = "Permanently bans the target player across all servers in the database.";
+            _CommandDescriptionDictionary["player_ban_temp_global"] = "Temporarily bans the target player across all servers in the database.";
+            _CommandDescriptionDictionary["player_unban_server"] = "Removes the server-scoped ban for the target player that was issued on this server.";
+            _CommandDescriptionDictionary["player_unban_global"] = "Removes the global-scoped ban for the target player.";
+            _CommandDescriptionDictionary["player_unban_all"] = "Removes all active bans for the target player across all scopes.";
+            _CommandDescriptionDictionary["player_ban_perm_server_old"] = "Invisible command. Set to all disabled server-scoped permabans.";
+            _CommandDescriptionDictionary["player_ban_temp_server_old"] = "Invisible command. Set to all disabled server-scoped temp-bans.";
+            _CommandDescriptionDictionary["player_ban_perm_global_old"] = "Invisible command. Set to all disabled global permabans.";
+            _CommandDescriptionDictionary["player_ban_temp_global_old"] = "Invisible command. Set to all disabled global temp-bans.";
             _CommandDescriptionDictionary["player_pm_send"] = "Sends a private message to the targeted player.";
             _CommandDescriptionDictionary["player_pm_reply"] = "Replies to the current private message.";
             _CommandDescriptionDictionary["admin_pm_send"] = "Sends a private message to all online admins.";
@@ -55484,6 +56757,8 @@ namespace PRoConEvents
             public String ban_notes = null;
             public ARecord ban_record = null;
             public DateTime ban_startTime;
+            public String ban_scope = "Group"; // "Server", "Group", or "Global"
+            public String ban_server_ids = ""; // Batch-ban: "*1*3*7*" = enforced on server IDs 1, 3, 7. Empty = single server (ban_record.server_id).
             public String ban_status = "Active";
             public String ban_sync = null;
             public Int64 player_id = -1;
@@ -62860,6 +64135,7 @@ namespace PRoConEvents
             public List<String> TargetNamesLocal;
             public List<APlayer> TargetPlayersLocal;
             public List<ARecord> TargetInnerRecords;
+            public List<Int64> TargetServerIDs; // For batch bans: list of server IDs to ban on. Empty = current server only.
 
             //Default Constructor
             public ARecord()
@@ -62868,6 +64144,7 @@ namespace PRoConEvents
                 TargetNamesLocal = new List<String>();
                 TargetPlayersLocal = new List<APlayer>();
                 TargetInnerRecords = new List<ARecord>();
+                TargetServerIDs = new List<Int64>();
                 record_creationTime = DateTime.UtcNow;
             }
 

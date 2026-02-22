@@ -1,4 +1,4 @@
-[//]: # "<latest_stable_release>8.2.0.0</latest_stable_release>"
+[//]: # "<latest_stable_release>8.3.0.0</latest_stable_release>"
 <p>
     <a name=adkats />
     <img src="https://i.imgur.com/r9pwH3A.png" alt="AdKats Advanced In-Game Admin Tools">
@@ -1449,7 +1449,112 @@ plugin.CallOtherPlugin("AdKats", "IssueCommand", command);
             [player][reason]<br/>
         </td>
         <td>
-            The in-game command used for unbanning players. This command can only be used when ban enforcer is enabled.
+            The in-game command used for unbanning players. Removes any ban that applies to the current server group.
+            This command can only be used when ban enforcer is enabled.
+        </td>
+    </tr>
+    <tr>
+        <td><b>Permaban Player (Server)</b></td>
+        <td>sban</td>
+        <td>
+            [player][reason]<br/>
+            OR<br/>
+            [player][serverID1] [serverID2] ... [reason]<br/>
+            OR<br/>
+            [reportID][reason]
+        </td>
+        <td>
+            Permanently bans a player scoped to this server only (or a specific list of servers by their numeric AdKats server IDs).
+            Unlike <b>ban</b>, the ban will not enforce on other servers in the group.<br/><br/>
+            Optionally specify one or more server IDs after the player name to ban on multiple specific servers at once
+            (batch ban). Example: <code>!sban PlayerName 1 3 7 hacking</code> bans on servers 1, 3, and 7.<br/><br/>
+            This command can only be used when ban enforcer is enabled.
+        </td>
+    </tr>
+    <tr>
+        <td><b>Temp-Ban Player (Server)</b></td>
+        <td>stban</td>
+        <td>
+            [duration][player][reason]<br/>
+            OR<br/>
+            [duration][player][serverID1] [serverID2] ... [reason]<br/>
+            OR<br/>
+            [duration][reportID][reason]
+        </td>
+        <td>
+            Temporarily bans a player scoped to this server only (or a specific list of servers by their numeric AdKats server IDs).
+            Default time unit is minutes; valid suffixes are m, h, d, w, y.<br/><br/>
+            Optionally specify one or more server IDs after the player name for a batch temp-ban across specific servers.
+            Example: <code>!stban 60m PlayerName 1 3 hacking</code><br/><br/>
+            This command can only be used when ban enforcer is enabled.
+        </td>
+    </tr>
+    <tr>
+        <td><b>Permaban Player (Global)</b></td>
+        <td>gban</td>
+        <td>
+            [player][reason]<br/>
+            OR<br/>
+            [reportID][reason]
+        </td>
+        <td>
+            Permanently bans a player across <b>all</b> servers sharing the AdKats database, regardless of server group.
+            This command can only be used when ban enforcer is enabled.
+        </td>
+    </tr>
+    <tr>
+        <td><b>Temp-Ban Player (Global)</b></td>
+        <td>gtban</td>
+        <td>
+            [duration][player][reason]<br/>
+            OR<br/>
+            [duration][reportID][reason]
+        </td>
+        <td>
+            Temporarily bans a player across <b>all</b> servers sharing the AdKats database, regardless of server group.
+            Default time unit is minutes; valid suffixes are m, h, d, w, y.<br/><br/>
+            This command can only be used when ban enforcer is enabled.
+        </td>
+    </tr>
+    <tr>
+        <td><b>Unban Player (Server)</b></td>
+        <td>sunban</td>
+        <td>
+            [player]<br/>
+            OR<br/>
+            [player][reason]
+        </td>
+        <td>
+            Removes only server-scoped bans (<b>sban</b>/<b>stban</b>) that apply to the current server.
+            Does not affect group or global bans.
+            This command can only be used when ban enforcer is enabled.
+        </td>
+    </tr>
+    <tr>
+        <td><b>Unban Player (Global)</b></td>
+        <td>gunban</td>
+        <td>
+            [player]<br/>
+            OR<br/>
+            [player][reason]
+        </td>
+        <td>
+            Removes only global-scoped bans (<b>gban</b>/<b>gtban</b>) for the player.
+            Does not affect server or group bans.
+            This command can only be used when ban enforcer is enabled.
+        </td>
+    </tr>
+    <tr>
+        <td><b>Unban Player (All Scopes)</b></td>
+        <td>aunban</td>
+        <td>
+            [player]<br/>
+            OR<br/>
+            [player][reason]
+        </td>
+        <td>
+            Removes <b>all</b> active bans for the player across every scope (server, group, and global).
+            This command can only be used when ban enforcer is enabled.
         </td>
     </tr>
     <tr>

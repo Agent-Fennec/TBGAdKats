@@ -1653,6 +1653,25 @@ Added small improvements to fuzzy player match response text.</li>
 	<li>None</li>
 </ul>
 
+<h4>8.3.0.0 (21-FEB-2026)</h4>
+<b>Enhancements</b><br/>
+<ul>
+    <li>Added server-scoped ban commands: <b>sban</b> (permaban) and <b>stban</b> (temp-ban). Bans apply only to the issuing server, not the entire server group.</li>
+    <li>Added global ban commands: <b>gban</b> (permaban) and <b>gtban</b> (temp-ban). Bans apply across all servers sharing the AdKats database.</li>
+    <li>Added batch ban support for <b>sban</b>/<b>stban</b>: specify multiple server IDs after the player name to ban on several specific servers in one command (e.g. <code>!sban PlayerName 1 3 7 reason</code>).</li>
+    <li>Added scope-specific unban commands: <b>sunban</b> (server scope), <b>gunban</b> (global scope), <b>aunban</b> (all scopes).</li>
+    <li>Database schema: added <code>ban_scope</code> (Server/Group/Global) and <code>ban_server_ids</code> columns to <code>adkats_bans</code>. Existing bans default to Group scope (backward compatible).</li>
+    <li>Procon rcon-imported bans now correctly default to Server scope instead of Group scope.</li>
+</ul>
+<b>Changes</b><br/>
+<ul>
+    <li>None</li>
+</ul>
+<b>Bugs Fixed</b><br/>
+<ul>
+    <li>None</li>
+</ul>
+
 <h4>8.2.0.1 (30-JUL-2024)</h4>
 <b>Enhancements</b><br/>
 <ul>
